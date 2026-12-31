@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ซ้อมมือ · Cash 6-max</title>
+<meta name="description" content="ซ้อมโป๊กเกอร์ cash game 6-max ฟรี ฝึกตัดสินใจ preflop และหลัง flop แล้วดูผลจาก solver ที่คำนวณเอง · Free 6-max cash game practice with answers from our own solver.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#131b2a">
+<meta property="og:title" content="ซ้อมมือ · Practice Hand">
+<meta property="og:description" content="ซ้อมโป๊กเกอร์ cash game 6-max ฟรี · Free 6-max cash game trainer">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="s0" viewBox="0 0 24 24"><path d="M12 1.6a5 5 0 0 1 4.5 7.2 5 5 0 1 1-3 8.6c.3 2 1.100 3.600 2.500 5H8c1.400-1.400 2.200-3 2.500-5a5 5 0 1 1-3-8.600A5 5 0 0 1 12 1.600z"/></symbol>
+<symbol id="s1" viewBox="0 0 24 24"><path d="M12 1.200Q15.300 7.400 20.500 12 15.300 16.600 12 22.800 8.700 16.600 3.500 12 8.700 7.400 12 1.200z"/></symbol>
+<symbol id="s2" viewBox="0 0 24 24"><path d="M12 22C5 16 1.500 12.300 1.500 8.200 1.500 5 4 2.600 7 2.600c2.100 0 4 1.200 5 3.200 1-2 2.900-3.200 5-3.200 3 0 5.500 2.400 5.500 5.600C22.500 12.300 19 16 12 22z"/></symbol>
+<symbol id="s3" viewBox="0 0 24 24"><path d="M12 1.400c4.800 5.400 9.700 8.200 9.700 12.800 0 2.900-2.100 4.900-4.700 4.900-1.500 0-2.800-.6-3.700-1.700.3 2 1.200 3.700 2.700 5H8c1.500-1.300 2.400-3 2.700-5-.9 1.100-2.200 1.700-3.700 1.700-2.600 0-4.700-2-4.700-4.900C2.300 9.600 7.200 6.800 12 1.400z"/></symbol>
+</svg>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#b02a52"/><circle cx="20" cy="20" r="16.500" fill="none" stroke="#f7f0e6" stroke-width="5" stroke-dasharray="8.640 8.640"/><circle cx="20" cy="20" r="12.500" fill="#f7f0e6"/><use href="#s3" x="12" y="11.500" width="16" height="16" fill="#1a1114"/></svg><h1 id="title" data-en="Practice Hand">ซ้อมมือ</h1><span class="game6">Cash 6-max</span></div>
+<nav aria-label="หน้า" data-en-label="Pages">
+<a href="#play-table" data-v="play-table"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="6" width="10" height="14" rx="2" transform="rotate(-8 8.500 13)"/><path d="M12.500 4.600l6.300 1a2 2 0 0 1 1.700 2.300l-1.600 9.900a2 2 0 0 1-2.200 1.700"/></svg><span data-en="Practice">ฝึก</span></a>
+<a href="#ranges" data-v="ranges"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="2.500"/><path d="M9.200 3.500v17M14.800 3.500v17M3.500 9.200h17M3.500 14.800h17"/></svg>Range</a>
+<a href="#plan" data-v="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20.500V4M5 4.500h12.500l-2.500 4 2.500 4H5"/></svg><span data-en="Plan">แผนฝึก</span></a>
+<a href="#results" data-v="results"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16.500v-5M12 16.500V5M17 16.500V9"/></svg><span data-en="Stats">สถิติ</span></a>
+</nav>
+<span class="game"></span>
+<details id="gear"><summary aria-label="ตั้งค่าภาษาและเสียง" data-en-label="Language and sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.1 5.2L10.4 2.5L13.6 2.5L13.9 5.2L15.5 5.8L17.5 4.2L19.8 6.5L18.2 8.5L18.8 10.1L21.5 10.4L21.5 13.6L18.8 13.9L18.2 15.5L19.8 17.5L17.5 19.8L15.5 18.2L13.9 18.8L13.6 21.5L10.4 21.5L10.1 18.8L8.5 18.2L6.5 19.8L4.2 17.5L5.8 15.5L5.2 13.9L2.5 13.6L2.5 10.4L5.2 10.1L5.8 8.5L4.2 6.5L6.5 4.2L8.5 5.8z"/><circle cx="12" cy="12" r="3.200"/></svg></summary><form id="prefs"></form></details>
+</header>
+<main>
+<div data-view="play-table"><div id="play">
+  <div id="stage">
+    <div id="tools">
+      <form id="modes" class="seg" aria-label="เริ่มฝึกที่" data-en-label="Where to start"></form>
+      <details id="set"><summary aria-label="ตัวเลือกการฝึก" data-en-label="Practice options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.300"/><circle cx="8.500" cy="17" r="2.300"/></svg><span id="setname"></span></summary><div id="pop"><form id="cfg"></form></div></details>
+      <div id="score"></div>
+    </div>
+    <div id="felt"><div id="table" aria-label="โต๊ะโป๊กเกอร์" data-en-label="Poker table"></div></div>
+    <div id="story" aria-live="polite"></div><div id="acts"></div><div id="go"></div>
+  </div>
+  <aside id="side" aria-label="โค้ช" data-en-label="Coach"><section id="fb"></section><section id="rgbox" hidden></section><div id="foot"><button class="btn" id="shut" data-en="Close">ปิด</button><button class="btn go" id="on"></button></div></aside>
+</div></div>
+<div data-view="ranges" hidden><div id="study"><button type="button" id="selsum" aria-expanded="false" aria-controls="sel"></button><div id="sel"></div><div id="peek" aria-hidden="true"></div><div id="mxw"><div class="mx" id="mx" role="group" aria-label="ตาราง range 13 คูณ 13" data-en-label="Range chart, 13 by 13"></div></div><div id="info"></div></div></div>
+<div data-view="plan" hidden><div class="wrap"><div id="now"></div><p class="dim" style="max-width:74ch" data-en="Keep a session under 20 minutes and on one topic. Questions you miss come back after 1, 2, 16 and 35 days.">รอบละไม่เกิน 20 นาที เรื่องเดียวต่อรอบ ข้อที่พลาดจะกลับมาถามอีกใน 1, 2, 16 และ 35 วัน</p><ol class="steps" id="topics"></ol><h2 class="old" data-en="At the table">ซ้อมที่โต๊ะ</h2><p class="dim" style="max-width:74ch" data-en="Practise the same spots hand by hand. Each decision shows how much EV it costs.">ฝึกจุดเดิมซ้ำทีละแฮนด์ ทุกการตัดสินใจบอกว่าเสีย EV ไปเท่าไร</p><ol class="steps" id="steps"></ol></div></div>
+<div data-view="results" hidden><div class="wrap"><h2 id="rh"></h2><div id="res"></div></div></div>
+<div data-view="about" hidden><div class="wrap" id="made"></div></div>
+<footer><p id="save"></p><p><a href="#about" data-en="How the answers are worked out">คำตอบคำนวณอย่างไร</a></p></footer>
+</main>
+<script src="lang.js"></script><script src="ranges.js"></script><script src="solver.js"></script><script src="spots.js"></script><script src="coach.js"></script><script src="sound.js"></script><script src="drills.js"></script><script src="app.js"></script>
+<script>if(!window.trainerReady)document.getElementById("story").innerHTML='<span>หน้านี้โหลดมาไม่ครบ · This page did not load fully</span><button class="btn go" onclick="location.reload()">โหลดใหม่ · Reload</button>'</script>
+</body>
+</html>
