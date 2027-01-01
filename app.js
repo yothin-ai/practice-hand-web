@@ -38,9 +38,10 @@ function apply(e) {
     if (e.item) { if (i >= 0) st.review.splice(i, 1); st.review.push({ id: e.id, ...e.item, stage: 0, due: e.next }); if (st.review.length > 200) st.review.shift(); }
   } else if (i >= 0 && ok && e.rev) { const r = st.review[i]; r.stage++; if (r.stage >= GAP.length) st.review.splice(i, 1); else r.due = day(GAP[r.stage]); }
 }
-function record(e) { apply(e); ls.set('ph-log', st); score(); if (!$('steps').closest('[data-view]').hidden) plan(); }
+const latest = () => { const s = ls.get('ph-log'); if (s) st = { ...NEW(), ...s }; }; // another tab may have saved since
+function record(e) { latest(); apply(e); ls.set('ph-log', st); score(); if (!$('steps').closest('[data-view]').hidden) plan(); }
 const note = (t, on) => { seen.note = [t, on]; $('save').textContent = val(t); $('save').className = on ? 'on' : ''; };
-function connect() { st = { ...NEW(), ...ls.get('ph-log') }; note(() => tr('ผลฝึกเก็บในเบราว์เซอร์นี้เท่านั้น ไม่ได้ส่งไปที่ไหน', 'Your results stay in this browser. Nothing is sent anywhere.'), 1); score(); }
+function connect() { latest(); note(() => tr('ผลฝึกเก็บในเบราว์เซอร์นี้เท่านั้น ไม่ได้ส่งไปที่ไหน', 'Your results stay in this browser. Nothing is sent anywhere.'), 1); score(); }
 
 /* ---------- preflop spots ---------- */
 // built from ranges.js: frequencies and values come from our own six-player preflop solver
@@ -51,6 +52,8 @@ const PRE = SPOTS.map(s => {
 const preBy = id => PRE.find(s => s.id === id), aLabel = (s, i) => { const a = s.acts[i]; return a.tag === 'f' ? 'Fold' : a.tag === 'c' ? 'Call' : a.tag === 'a' ? 'All-in' : ({ rfi: 'Raise', vo: '3-bet', v3: '4-bet' }[s.kind]) + (a.to ? ' ' + bb(a.to) : ''); };
 const pcls = ['f', 'c', 'b2'], preCls = s => s.acts.map(a => a.tag === 'r' ? 'b2' : a.tag === 'a' ? 'b3' : a.tag);
 const top = f => f.indexOf(Math.max(...f));
+// what the solver mostly does: all bet sizes count as one choice, and so do all raises; then the size it uses most
+const side = t => t[0] === 'b' ? 'b' : isR(t) ? 'r' : t, mainly = (acts, f) => { const m = {}; acts.forEach((a, i) => m[side(a.tag)] = (m[side(a.tag)] || 0) + f[i]); const k = Object.keys(m).reduce((x, y) => m[y] > m[x] ? y : x); return acts.reduce((b, a, i) => side(a.tag) === k && (b < 0 || f[i] > f[b]) ? i : b, -1); };
 function edge(s) { // hands that are mixed or sit next to a hand played differently
   if (s.edge) return s.edge; const out = [];
   for (let i = 0; i < 169; i++) { const h = ALL[i]; if (!s.reach(h)) continue; const f = s.f(h), t = top(f), r = Math.floor(i / 13), c = i % 13; if (Math.max(...f) < 97 || [[0, 1], [1, 0], [0, -1], [-1, 0]].some(([a, b]) => { const y = r + a, x = c + b; if (y < 0 || x < 0 || y > 12 || x > 12) return false; const n = ALL[y * 13 + x]; return s.reach(n) && top(s.f(n)) !== t; })) out.push(h); }
@@ -65,7 +68,7 @@ const UNIT = {}; for (const q of Drills) UNIT[q.id] = { id: q.id, t: q.t, q };
 const UL = Object.values(UNIT), ofTopic = t => UL.filter(u => u.t === t), pool = t => t === 'all' ? UL : ofTopic(t);
 let asked = []; // the last few, so nothing comes straight back
 function pickArt() {
-  let L = pool(cfg.topic).filter(u => !asked.includes(u.id)); if (!L.length) { asked = []; L = pool(cfg.topic); }
+  let L = pool(cfg.topic).filter(u => !asked.includes(u.id)); if (!L.length) { asked = asked.slice(-1); L = pool(cfg.topic).filter(u => !asked.includes(u.id)); }
   if (cfg.topic === 'all') { const t = pick(TOPIC.filter(([k]) => L.some(u => u.t === k)))[0]; L = L.filter(u => u.t === t); }
   const fresh = L.filter(u => !st.art[u.id]), wrong = L.filter(u => st.art[u.id]?.[1] === 0), r = Math.random();
   const u = fresh.length && r < .75 ? pick(fresh) : wrong.length && r < .92 ? pick(wrong) : pick(L.sort((a, b) => (st.art[a.id]?.[2] || '') < (st.art[b.id]?.[2] || '') ? -1 : 1).slice(0, 8));
@@ -98,14 +101,14 @@ const deck = no => { const d = []; for (let c = 0; c < 52; c++) if (!no.includes
 const suits = h => { const a = P.RK.indexOf(h[0]) * 4, b = P.RK.indexOf(h[1]) * 4, s = rnd(4); return h[2] === 's' ? [a + s, b + s] : [a + s, b + (s + 1 + rnd(3)) % 4]; };
 function newHand() {
   const my = ++busy; last = null; vd = ''; clear(); seen.fb = null; $('side').className = 'old'; $('set').open = $('set').open && !COMPACT.matches; rngv = rnd(100);
-  if (cfg.start === 'rev') { const due = st.review.filter(r => r.due <= day() && live(r)), r = pick(due.length ? due : g?.early ? st.review.filter(live) : []); if (!r) return empty(); const e = g?.early; return (r.type === 'art' ? newQ(UNIT[r.q], r.id) : r.type === 'pre' ? newPre(preBy(r.spot), r.hand, r.id) : newPost(my, r)).early = e; }
+  if (cfg.start === 'rev') { const due = st.review.filter(r => r.due <= day() && live(r)), early = due.length ? null : g?.early, r = pick(early ? st.review.filter(r => live(r) && !early.has(r.id)) : due); if (!r) return empty(); early?.add(r.id); return (r.type === 'art' ? newQ(UNIT[r.q], r.id) : r.type === 'pre' ? newPre(preBy(r.spot), r.hand, r.id) : newPost(my, r)).early = early; } // early: ids already asked in this early review
   if (cfg.start === 'art') return newQ(pickArt());
   if (cfg.start === 'pre') { let L = PRE.filter(s => (cfg.kind === 'any' || s.kind === cfg.kind) && (cfg.pos === 'any' || s.pos === cfg.pos)); if (!L.length) L = PRE.filter(s => cfg.pos === 'any' || s.pos === cfg.pos); return newPre(pick(L)); }
   return newPost(my);
 }
 function empty() {
-  const d = st.review.filter(live).map(r => r.due).sort()[0]; g = { mode: 'none' }; table(); $('side').className = ''; $('rgbox').hidden = true; $('fb').innerHTML = `<h3>${tr('ข้อที่พลาดจะมารอที่นี่', 'Missed questions wait here')}</h3><p class="dim" style="margin:0">${tr('ระบบจะถามซ้ำใน 1, 2, 16 และ 35 วัน ตอบถูกครบสี่รอบแล้วข้อนั้นจะหายไป', 'Each one comes back after 1, 2, 16 and 35 days. Get it right all four times and it is gone.')}</p>`;
-  say(() => d ? tr('ยังไม่มีข้อที่ถึงกำหนด รอบถัดไปวันที่ ', 'Nothing is due yet. The next review is on ') + d.split('-').reverse().join('/') : tr('ยังไม่มีข้อที่ต้องทบทวน', 'Nothing to review yet')); if (d) next(() => tr('ทบทวนล่วงหน้าเลย', 'Review early'), () => { g = { early: true }; newHand(); });
+  const d = st.review.filter(live).map(r => r.due).sort()[0], all = d && (g?.early?.size || g?.all); g = { mode: 'none', all }; table(); $('side').className = ''; $('rgbox').hidden = true; $('fb').innerHTML = `<h3>${tr('ข้อที่พลาดจะมารอที่นี่', 'Missed questions wait here')}</h3><p class="dim" style="margin:0">${tr('ระบบจะถามซ้ำใน 1, 2, 16 และ 35 วัน ตอบถูกครบสี่รอบแล้วข้อนั้นจะหายไป การทบทวนล่วงหน้าเป็นการฝึกเพิ่ม ไม่นับเป็นรอบ', 'Each one comes back after 1, 2, 16 and 35 days. Get it right all four times and it is gone. Reviewing early is extra practice and does not count as one of them.')}</p>`;
+  say(() => d ? (all ? tr('ทบทวนล่วงหน้าครบแล้ว รอบถัดไปวันที่ ', 'That was all of them. The next review is on ') : tr('ยังไม่มีข้อที่ถึงกำหนด รอบถัดไปวันที่ ', 'Nothing is due yet. The next review is on ')) + d.split('-').reverse().join('/') : tr('ยังไม่มีข้อที่ต้องทบทวน', 'Nothing to review yet')); if (d) next(() => tr('ทบทวนล่วงหน้าเลย', 'Review early'), () => { g = { early: new Set() }; newHand(); });
 }
 const C52 = b => b ? P.cards(b) : [];
 function newQ(u, rev) {
@@ -114,7 +117,7 @@ function newQ(u, rev) {
 }
 function chooseQ(i) {
   const { q, u } = g, ok = i === q.ok;
-  finish({ tag: q.a[i][1], key: 'art|' + u.t, id: 'art|' + u.id, item: { type: 'art', q: u.id }, art: u.id, hand: unitName(u), f: q.a.map((_, k) => k === q.ok ? 100 : 0), i, labels: () => q.a.map((_, k) => optName(q, k)), k: q.a.map(a => a[1]), gr: ok ? 'ok' : 'miss', why: () => [esc(txt(q, 'w')), C.link(q.r)], q });
+  finish({ tag: q.a[i][1], key: 'art|' + u.t, id: 'art|' + u.id, item: { type: 'art', q: u.id }, art: u.id, hand: unitName(u), f: q.a.map((_, k) => k === q.ok ? 100 : 0), i, t: q.ok, labels: () => q.a.map((_, k) => optName(q, k)), k: q.a.map(a => a[1]), gr: ok ? 'ok' : 'miss', why: () => [esc(txt(q, 'w')), C.link(q.r)], q });
   after(true);
 }
 // how a question is named in the list of misses
@@ -129,19 +132,21 @@ const callCost = () => { const s = g.s; return s.kind === 'v4' ? s.four - s.thre
 function choosePre(i) {
   const { s, hand } = g, f = s.f(hand), e = s.e(hand), t = top(f), pot = g.potNow, mx = Math.max(...e); let loss = Math.max(0, mx - e[i]); if (i === t || f[i] >= 8 || loss < .04) loss = 0; // under 0.04bb is inside the error of the solver
   const lp = +(100 * loss / pot).toFixed(2), gr = i === t ? 'best' : !loss ? 'ok' : lp <= 4 ? 'slip' : lp <= 25 ? 'miss' : 'bad';
-  finish({ tag: s.acts[i].tag, key: s.id, id: 'pre|' + s.id + '|' + hand, item: { type: 'pre', spot: s.id, hand }, hand, f, e, i, lp, loss, labels: () => s.acts.map((_, k) => aLabel(s, k)), k: preCls(s), gr, why: () => C.preflop(s, hand, f, e) });
+  finish({ tag: s.acts[i].tag, key: s.id, id: 'pre|' + s.id + '|' + hand, item: { type: 'pre', spot: s.id, hand }, hand, f, e, i, t, lp, loss, labels: () => s.acts.map((_, k) => aLabel(s, k)), k: preCls(s), gr, why: () => C.preflop(s, hand, f, e) });
   after(true);
 }
 const AGAIN = () => tr('ลองใหม่', 'Try again');
+let only = null; // one flop decision picked on the range page: {form, flop, hero, line}
 function newPost(my, r) {
-  const form = r ? r.form : cfg.form, L = flopsOf(form).filter(f => cfg.tex === 'any' || C.board(P.cards(f)).group === cfg.tex), flop = r ? r.flop : pick(L.length ? L : flopsOf(form)); if (!flop) { g = { mode: 'none' }; table(); say(() => tr('โหลดรายชื่อ flop ไม่ได้', 'Could not load the list of flops')); return next(AGAIN, () => location.reload()), g; }
-  const h = g = { mode: 'post', ...start(form), flop, rev: r?.id, board: P.cards(flop), sp: ID.slice().sort(() => Math.random() - .5), hero: r ? r.hero : cfg.side === 'any' ? rnd(2) : (cfg.side === 'agg') === (S.FORM[form].agg === 1) ? 1 : 0, log: [] };
-  h.rg = h.F.r().map(o => P.expand(o, h.board)); waitFor(() => tr('กำลังเปิด flop', 'Dealing the flop')); table(); const was = r?.line.split('.').filter(Boolean).pop(); snd(['deal', 0], ['street', .28], ...(was ? [[heard(was), .56]] : []));
+  const at = r || only, form = at ? at.form : cfg.form, L = flopsOf(form).filter(f => cfg.tex === 'any' || C.board(P.cards(f)).group === cfg.tex), flop = at ? at.flop : pick(L.length ? L : flopsOf(form)), way = (at?.line || '').split('.').filter(Boolean); if (!flop) { g = { mode: 'none' }; table(); say(() => tr('โหลดรายชื่อ flop ไม่ได้', 'Could not load the list of flops')); return next(AGAIN, () => location.reload()), g; }
+  const h = g = { mode: 'post', ...start(form), flop, rev: r?.id, board: P.cards(flop), sp: only && !r ? ID : ID.slice().sort(() => Math.random() - .5), hero: at ? at.hero : cfg.side === 'any' ? rnd(2) : (cfg.side === 'agg') === (S.FORM[form].agg === 1) ? 1 : 0, log: [] };
+  h.rg = h.F.r().map(o => P.expand(o, h.board)); waitFor(() => tr('กำลังเปิด flop', 'Dealing the flop')); table(); const was = way[way.length - 1]; snd(['deal', 0], ['street', .28], ...(was ? [[heard(was), .56]] : []));
   load(form, flop).then(d => {
-    if (my !== busy) return; h.nodes = d.nodes; const me = h.rg[h.hero], you = h.rg[1 - h.hero];
-    let hi = r ? me.c.findIndex(c => c.join() === r.c.join()) : wpick(me.w); if (hi < 0) hi = wpick(me.w);
-    if (r) for (const t of r.line.split('.').filter(Boolean)) { const n = h.nodes.find(n => n.line === h.line), a = n.acts.findIndex(a => a.tag === t); h.node = n; h.hand = [me.c[hi], me.c[hi]]; move(h, a); }
-    const mine = me.c[hi]; let yi = wpick(you.w.map((w, j) => you.c[j].some(c => mine.includes(c)) ? 0 : w)); h.hand = []; h.hand[h.hero] = mine; h.hand[1 - h.hero] = you.c[yi]; turnOf(h, my);
+    if (my !== busy) return; h.nodes = d.nodes; const me = h.rg[h.hero], you = h.rg[1 - h.hero], y0 = you.w; let mw = me.w, l = '';
+    for (const t of way) { const n = h.nodes.find(n => n.line === l), a = n.acts.findIndex(a => a.tag === t); if (n.p === h.hero) mw = mw.map((w, i) => w * n.f[a][i] / 100); l += t + '.'; } if (!sum(mw)) mw = me.w; // hands that get to this spot
+    let hi = r ? me.c.findIndex(c => c.join() === r.c.join()) : wpick(mw); if (hi < 0) hi = wpick(mw);
+    for (const t of way) { const n = h.nodes.find(n => n.line === h.line), a = n.acts.findIndex(a => a.tag === t); h.node = n; h.hand = [me.c[hi], me.c[hi]]; move(h, a); }
+    const mine = me.c[hi], fit = L => L.map((w, j) => you.c[j].some(c => mine.includes(c)) ? 0 : w), yw = fit(you.w), yi = wpick(sum(yw) ? yw : fit(y0)); h.hand = []; h.hand[h.hero] = mine; h.hand[1 - h.hero] = you.c[yi]; turnOf(h, my);
   }).catch(() => { if (my === busy) { say(() => tr('โหลดข้อมูล flop นี้ไม่ได้ ลองใหม่อีกครั้ง', 'Could not load this flop. Try again.')); next(AGAIN); } });
   return h;
 }
@@ -150,7 +155,7 @@ const idx = (h, p) => { const [a, b] = h.hand[p]; return h.rg[p].c.findIndex(c =
 function move(h, a) { const n = h.node, p = n.p, x = n.acts[a]; h.rg[p].w = h.rg[p].w.map((w, i) => w * n.f[a][i] / 100); h.inv[p] += x.add; h.prev = n.line; h.line = n.line + x.tag + '.'; h.log.push([h.street, seatOf(h, p), tagName(x, { ...h, inv: h.inv.map((v, q) => q === p ? v - x.add : v) }), x.add ? am(h.inv[p]) : '']); return x.tag; }
 const does = a => tr(a.toLowerCase(), { Fold: 'folds', Check: 'checks', Call: 'calls', Bet: 'bets', Raise: 'raises to', 'All-in': 'all-in for' }[a]); // "BTN bets 1.8bb"
 function turnOf(h, my) {
-  h.node = h.nodes.find(n => n.line === h.line); const n = h.node; table();
+  h.node = h.nodes.find(n => n.line === h.line); const n = h.node; if (n.p === h.hero && n.acts.length > 1) rngv = rnd(100); table();
   if (n.p === h.hero && n.acts.length > 1) {
     const l = h.log.filter(x => x[0] === h.street).pop(), who = seatOf(h, h.hero); vd = ''; say(() => (l ? `${l[1]} ${does(l[2])} ${l[3] ? l[3] + 'bb ' : ''}` : tr('ยังไม่มีใคร bet ', 'No bet yet ')) + tr('· ตาคุณที่ ', '· Your turn in the ') + who);
     const pot = h.pot + h.inv[0] + h.inv[1], face = h.inv[1 - n.p] - h.inv[n.p], at = { ...h, inv: h.inv.slice() }; // at: this moment, because the buttons can be drawn again after the hand has moved on
@@ -160,14 +165,17 @@ function turnOf(h, my) {
   setTimeout(() => { if (my !== busy) return; const i = idx(h, n.p), a = n.acts.length > 1 ? wpick(n.f.map(f => f[i])) : 0; snd([heard(n.acts[a].tag), 0]); step(h, a, my); }, n.acts.length > 1 ? 480 : 250);
 }
 function choosePost(h, i, pot, face, my) {
-  const n = h.node, j = idx(h, h.hero), f = n.f.map(a => a[j]), e = n.e.map(a => a[j] / 100), mx = Math.max(...e.filter((_, k) => f[k] >= 1 || e[k] === Math.max(...e))), t = top(f);
+  const n = h.node, j = idx(h, h.hero), f = n.f.map(a => a[j]), e = n.e.map(a => a[j] / 100), mx = Math.max(...e), wt = h.rg[n.p].w;
+  // rare: the solver would not have brought this hand here, so it never settled how often to do what. Its EV is still worked out, so only that is used
+  const rare = wt[j] < .0005 * Math.max(...wt), t = rare ? e.indexOf(mx) : mainly(n.acts, f), plays = !rare && f[i] >= 8;
   const used = !h.street && n.acts[i].tag[0] === 'b' ? sum(f.filter((_, k) => n.acts[k].tag[0] === 'b')) : f[i]; // flop: solvers agree on bet or check far more than on the size, so a cheap change of size is no mistake
-  let loss = Math.max(0, mx - e[i]); if (loss < .005 * pot || (used >= 8 && loss < .02 * pot)) loss = 0; const cl = C.classify(h.hand[h.hero], h.board), big = cl.t === 4 && h.street < 2, vague = big && loss > 0 && n.acts[i].tag !== 'f'; if (vague) loss = 0; // two pair or better: our flop and turn values are too low, most of all for checking, so a cost would mislead. The direction still holds
+  const cl = C.classify(h.hand[h.hero], h.board), big = cl.t === 4 && h.street < 2, apart = k => !rare && !big && f[k] >= 8 && mx - e[k] >= .02 * pot; // apart: played often although its EV is clearly lower, a sign that the solver has not settled
+  let loss = Math.max(0, mx - e[i]); if (loss < .005 * pot || plays || (!rare && used >= 8 && loss < .02 * pot)) loss = 0; /* as before the flop, a choice the solver makes at least 8% of the time is never wrong */ const vague = big && loss > 0 && n.acts[i].tag !== 'f'; if (vague) loss = 0; // two pair or better: our flop and turn values are too low, most of all for checking, so a cost would mislead. The direction still holds
   const lp = vague ? null : +(100 * loss / pot).toFixed(2), gr = vague ? 'slip' : i === t && !lp ? 'best' : !lp ? 'ok' : lp <= 2 || loss < .3 ? 'slip' : lp <= 8 ? 'miss' : 'bad'; // next to a published grid our bet-or-check preference was off by up to 0.27bb, so less than 0.3bb is never called wrong
   const l = n.line.split('.').filter(Boolean).pop(), facing = !l || l === 'x' ? '' : isR(l) ? 'raise' : 'bet';
   const cx = { form: h.form, street: h.street, agg: h.F.agg === h.hero, facing, b: h.board, cl, checked: h.quiet, need: face / (pot + face) };
-  const w = h.rg[n.p].w, T = sum(w), all = n.f.map(a => a.reduce((s, v, k) => s + v * w[k], 0) / T), key = spotKey(h, n), cs = h.hand[h.hero];
-  finish({ tag: n.acts[i].tag, key, id: ['flop', h.form, h.flop, cs.join('-'), n.line].join('|'), item: h.street ? null : { type: 'flop', form: h.form, flop: h.flop, hero: h.hero, c: cs, line: n.line }, hand: small2(cs, h.sp) + ' บน ' + small2(h.board, h.sp), f, e, i, lp, loss, big, labels: (L => () => L)(n.acts.map(a => tagName(a, h) + (a.add && a.tag !== 'c' ? ' ' + am(isR(a.tag) ? h.inv[n.p] + a.add : a.add) : ''))), k: n.acts.map(a => cls(a.tag)), gr, why: () => C.postflop(cx), cl: () => C.classify(cs, cx.b).text, all, board: h.board, node: { n, rg: { c: h.rg[n.p].c, w: w.slice() }, sp: h.sp } });
+  const w = wt, T = sum(w), all = n.f.map(a => a.reduce((s, v, k) => s + v * w[k], 0) / T), key = spotKey(h, n), cs = h.hand[h.hero]; cx.act = side(n.acts[t].tag); cx.lead = sum(all.filter((_, k) => n.acts[k].tag[0] === 'b'));
+  finish({ tag: n.acts[i].tag, key, id: ['flop', h.form, h.flop, cs.join('-'), n.line].join('|'), item: h.street ? null : { type: 'flop', form: h.form, flop: h.flop, hero: h.hero, c: cs, line: n.line }, hand: small2(cs, h.sp) + ' บน ' + small2(h.board, h.sp), f, e, i, t, lp, loss, big, rare, soft: apart(i), clash: f.some((_, k) => apart(k)), labels: (L => () => L)(n.acts.map(a => tagName(a, h) + (a.add && a.tag !== 'c' ? ' ' + am(isR(a.tag) ? h.inv[n.p] + a.add : a.add) : ''))), k: n.acts.map(a => cls(a.tag)), gr, why: () => C.postflop(cx), cl: () => C.classify(cs, cx.b).text, all, board: h.board, node: { n, rg: { c: h.rg[n.p].c, w: w.slice() }, sp: h.sp } });
   const end = n.acts[i].tag === 'f', go = () => { if (my !== busy) return; if (!end) { vd = ''; clear(); } step(h, i, my); };
   if (end) return go(); if (cfg.auto && (gr === 'best' || gr === 'ok')) return void setTimeout(go, 700); next(() => tr('เล่นต่อ', 'Play on'), go);
 }
@@ -191,16 +199,17 @@ function deal(h, my) {
   go();
 }
 function over(h, w, my) { // w: winner, -1 showdown on the river, -2 stop after the flop or all-in run-out
-  h.end = true; h.pot += h.inv[0] + h.inv[1]; h.inv = [0, 0]; h.node = null; h.show = w !== h.hero; table();
+  const met = Math.min(...h.inv); h.end = true; h.pot += 2 * met; h.stack -= met; h.inv = [0, 0]; h.node = null; // a bet nobody called goes back to the player who made it
+  h.show = w !== h.hero; table();
   if (w === -2 && h.board.length < 5) say(() => tr('จบช่วง flop · pot ', 'End of the flop · pot ') + am(h.pot) + 'bb');
   else { if (w < 0) { const a = P.rank([...h.board, ...h.hand[h.hero]]), b = P.rank([...h.board, ...h.hand[1 - h.hero]]); w = a === b ? 2 : a > b ? h.hero : 1 - h.hero; } const won = w; say(() => (won === 2 ? tr('แบ่ง pot ', 'Split pot, ') : won === h.hero ? tr('คุณชนะ pot ', 'You win the pot, ') : seatOf(h, won) + tr(' ชนะ pot ', ' wins the pot, ')) + am(h.pot) + 'bb'); }
   after(false);
 }
 function finish(o) {
-  o.day = day(); o.next = day(1); const ok = o.gr === 'best' || o.gr === 'ok', t = o.e ? o.e.indexOf(Math.max(...o.e)) : top(o.f);
+  o.day = day(); o.next = day(1); const ok = o.gr === 'best' || o.gr === 'ok', t = o.t;
   sess = TWO[o.art ? 'art' : 'est']; sess.n++; sess.run = ok ? (sess.run || 0) + 1 : 0; sess.h = ((sess.h || '') + { best: 'b', ok: 'o', slip: 's', miss: 'm', bad: 'x' }[o.gr]).slice(-20); if (ok) sess.ok++; if (o.lp != null) { sess.lp += o.lp; sess.ln++; }
   const due = g.rev && !g.early ? dueNow() : 0;
-  record({ key: o.key, id: o.id, item: o.item, art: o.art, hand: o.hand, did: o.labels()[o.i], best: o.labels()[ok ? o.i : t], i: o.i, b: ok ? o.i : t, g: o.gr, lp: o.lp, day: o.day, next: o.next, rev: !!g.rev }); last = o; feedback(o);
+  record({ key: o.key, id: o.id, item: o.item, art: o.art, hand: o.hand, did: o.labels()[o.i], best: o.labels()[ok ? o.i : t], i: o.i, b: ok ? o.i : t, g: o.gr, lp: o.lp, day: o.day, next: o.next, rev: !!g.rev && !g.early }); last = o; feedback(o);
   snd([heard(o.tag), 0], [ok ? 'ok' : o.gr === 'slip' ? 'slip' : 'no', .26], ...(due && !dueNow() ? [['done', .8]] : []));
 }
 function after(pre) { if (pre && cfg.auto && (last.gr === 'best' || last.gr === 'ok')) { const my = busy; setTimeout(() => { if (my === busy) newHand(); }, 700); } else next(() => g.u ? tr('ข้อต่อไป', 'Next question') : tr('แฮนด์ต่อไป', 'Next hand')); }
@@ -223,7 +232,7 @@ function table() {
     if (s.vs) { live[s.vs] = 1; if (s.kind === 'vo') bets[s.vs] = s.open; if (s.kind === 'v3') { bets[s.pos] = s.open; bets[s.vs] = s.three; } if (s.kind === 'v4') { bets[s.pos] = s.three; bets[s.vs] = s.four; } said[s.vs] = { vo: tr('เปิด', 'open'), v3: '3-bet', v4: '4-bet' }[s.kind]; }
     pot = sum(Object.values(bets)); POS.forEach(p => stack[p] = 100 - (bets[p] || 0));
   }
-  if (q) { const i = POS.indexOf(q.h); live[q.h] = 1; if (q.v.length) q.v.forEach(p => live[p] = 1); else POS.forEach((p, k) => { if (k > i) live[p] = 1; }); POS.forEach(p => stack[p] = q.d || 0); if (q.x) bets[q.v[0]] = q.x; pot = (q.p || 0) + (q.x || 0); }
+  if (q) { const i = POS.indexOf(q.h), open = !q.b && q.p === 1.5; live[q.h] = 1; q.v.forEach(p => live[p] = 1); if (open || !q.v.length) POS.forEach((p, k) => { if (k > i) live[p] = 1; }); if (open) { bets.SB = .5; bets.BB = 1; } if (q.x) bets[q.v[0]] = q.x; POS.forEach(p => stack[p] = Math.max(0, (q.d || 0) - (bets[p] || 0))); pot = (q.p || 0) + (q.x || 0); g.left = stack[q.h]; }
   if (post) { live[g.F.oop] = live[g.F.ip] = 1; [0, 1].forEach(p => { const q = seatOf(g, p); if (g.inv[p]) bets[q] = g.inv[p]; stack[q] = g.stack - g.inv[p]; const l = !g.end && g.log.filter(x => x[0] === g.street && x[1] === q).pop(); if (l && p !== g.hero) said[q] = l[2].toLowerCase(); }); pot = g.pot + g.inv[0] + g.inv[1]; }
   if (g) g.potNow = pot;
   for (let k = 0; k < 6; k++) {
@@ -269,13 +278,13 @@ function brief() {
 function briefArt() {
   const q = g.u.q, pot = g.potNow, need = q.x && pot && q.odds !== 0 ? Math.round(100 * q.x / (pot + q.x)) : 0, F = (a, b, c = '') => `<div><dt>${a}</dt><dd>${b}<small>${c}</small></dd></div>`;
   $('side').className = ''; paintRg = () => $('rgbox').hidden = true; paintRg();
-  $('fb').innerHTML = `<h3>${tr('ก่อนตัดสินใจ', 'Before you decide')}</h3><dl class="facts">${F('Stake', GAME.stake)}${F('Stack', 100, 'bb')}${F(tr('เรื่อง', 'Topic'), `<span style="font-size:17px">${tname(g.u.t)}</span>`)}</dl><p class="dim" style="margin:0">${q.t !== 'math' && !q.e ? tr('ข้อนี้ถามทั้ง range ไม่ใช่มือเดียว ', 'This one asks about a whole range, not one hand. ') : ''}${q.t === 'math' ? tr('ข้อนี้คิดเลขได้จากข้อมูลบนโต๊ะ', 'You can work this one out from the numbers on the table.') : tr('คำตอบมาจากผลคำนวณของ solver เราเอง', 'The answer comes from our own solver.')}</p>${strip()}`;
+  $('fb').innerHTML = `<h3>${tr('ก่อนตัดสินใจ', 'Before you decide')}</h3><dl class="facts">${F('Stake', GAME.stake)}${F('Stack', am(g.left), 'bb')}${F(tr('เรื่อง', 'Topic'), `<span style="font-size:17px">${tname(g.u.t)}</span>`)}</dl><p class="dim" style="margin:0">${q.t !== 'math' && !q.e ? tr('ข้อนี้ถามทั้ง range ไม่ใช่มือเดียว ', 'This one asks about a whole range, not one hand. ') : ''}${q.t === 'math' ? tr('ข้อนี้คิดเลขได้จากข้อมูลบนโต๊ะ', 'You can work this one out from the numbers on the table.') : tr('คำตอบมาจากผลคำนวณของ solver เราเอง', 'The answer comes from our own solver.')}</p>${strip()}`;
 }
 let paintRg = () => { };
 function blank() { const h = g.mode === 'pre' ? g.hand : cname(g.hand[g.hero]); $('rgbox').hidden = !WIDE.matches; $('rgbox').innerHTML = `<h3>${tr('Range ของจุดนี้', 'Range in this spot')}</h3><div class="mx off" aria-hidden="true">${ALL.map(x => `<button type="button" tabindex="-1" disabled class="none${x === h ? ' me' : ''}"><span>${x}</span></button>`).join('')}</div><p class="dim" style="margin:16px 0 0">${tr('ตอบก่อน แล้วสีของแต่ละมือจะขึ้นที่นี่', 'Answer first, then the colours for every hand show up here')}</p>`; }
 WIDE.onchange = () => paintRg();
 const rngAct = (f, r) => { let t = 100; for (let i = f.length - 1; i > 0; i--) if (r >= (t -= f[i])) return i; return 0; };
-const rows = (names, f, k, e, you = -1, exact = 0) => names.map((t, i) => `<div class="fr${e ? ' ev' : ''}"><span>${t}${i === you ? `<u>${tr('คุณ', 'You')}</u>` : ''}</span><span class="tr"><i class="${k[i]}" style="width:${f[i]}%"></i></span><b>${exact ? f[i] + '%' : pc(f[i])}</b>${e ? `<em>${bb(e[i])}bb</em>` : ''}</div>`).join('');
+const rows = (names, f, k, e, you = -1, exact = 0) => names.map((t, i) => `<div class="fr${e ? ' ev' : ''}"><span>${t}${i === you ? `<u>${tr('คุณ', 'You')}</u>` : ''}</span><span class="tr">${f ? `<i class="${k[i]}" style="width:${f[i]}%"></i>` : ''}</span><b>${f ? exact ? f[i] + '%' : pc(f[i]) : '–'}</b>${e ? `<em>${bb(e[i])}bb</em>` : ''}</div>`).join('');
 const legend = (names, f, k) => `<div class="leg">${names.map((t, i) => `<span><span class="dot ${k[i]}"></span>${t} <b>${pc(f[i])}</b></span>`).join('')}</div>`;
 const READ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 3.500 4.500v13.500c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500C17 4.500 14 5 12 6.500zM12 6.500V20"/></svg>';
 // how far a spot has been checked: 1 = compared with an outside reference and close, 0 = no reference to compare with yet
@@ -283,12 +292,12 @@ const READ = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.500C10 
 const COMPARED = ['btn-bb|flop|BTN|bet', 'btn-bb|flop|BB|face'], flopChk = key => COMPARED.includes(key);
 const chkNote = c => c ? '' : `<p class="sm dim" style="margin:12px 0 0">${tr('จุดนี้ยังไม่มีข้อมูลภายนอกให้เทียบ ใช้ดูแนวโน้มก่อน', 'There is no outside data to compare this spot with yet. Treat it as a guide.')}</p>`;
 function feedback(o) {
-  seen.fb = o; const q = o.q, [why, l] = o.why(), names = o.labels(), mix = o.f.filter(v => v >= 8).length > 1, cost = () => q ? (o.gr === 'ok' ? tr('ตรงกับผลคำนวณ', 'Matches the solver') : tr('ไม่ตรงกับผลคำนวณ', 'Not what the solver found')) : o.big && o.lp == null ? tr('ผลคำนวณเลือกอีกทางเป็นหลัก แต่ยังบอกไม่ได้ว่าเสียเท่าไร', 'The solver mostly plays this another way. How much it costs is not known') : o.lp ? tr(`เสีย ${bb(o.loss)}bb หรือ ${o.lp}% ของ pot`, `Costs ${bb(o.loss)}bb, or ${o.lp}% of the pot`) : tr('ไม่เสีย EV', 'No EV lost'), cs = g.cards || g.hand[g.hero], t = o.e ? o.e.indexOf(Math.max(...o.e)) : top(o.f);
+  seen.fb = o; const q = o.q, [why, l] = o.why(), names = o.labels(), mix = !o.rare && !o.clash && o.f.filter(v => v >= 8).length > 1, cost = () => q ? (o.gr === 'ok' ? tr('ตรงกับผลคำนวณ', 'Matches the solver') : tr('ไม่ตรงกับผลคำนวณ', 'Not what the solver found')) : o.big && o.lp == null && o.rare ? tr('EV ของอีกทางสูงกว่า แต่ยังบอกไม่ได้ว่าเสียเท่าไร', 'Another play has the higher EV. How much it costs is not known') : o.big && o.lp == null ? tr('ผลคำนวณเลือกอีกทางเป็นหลัก แต่ยังบอกไม่ได้ว่าเสียเท่าไร', 'The solver mostly plays this another way. How much it costs is not known') : o.lp ? tr(`เสีย ${bb(o.loss)}bb หรือ ${o.lp}% ของ pot`, `Costs ${bb(o.loss)}bb, or ${o.lp}% of the pot`) : o.soft ? tr('solver เล่นทางนี้ด้วย', 'The solver plays this too') : tr('ไม่เสีย EV', 'No EV lost'), cs = g.cards || g.hand[g.hero], t = o.t;
   const lost = cost(); vd = o.gr; say(() => cost() + (q ? `</span><span class="ask dim">${esc(txt(q, 'q'))}` : ''));
-  [...$('acts').children].forEach((b, i) => { b.disabled = true; if (i === o.i) b.classList.add('mine'); if (i === t || o.f[i] >= 8) b.classList.add('win'); b.querySelector('small').innerHTML = q ? (i === o.i ? tr('คุณเลือก', 'Your pick') : i === t ? tr('คำตอบ', 'Answer') : '') : pc(o.f[i]) + (i === o.i ? tr(' · คุณ<span class="w">เลือก</span>', ' · you') : ''); });
+  [...$('acts').children].forEach((b, i) => { b.disabled = true; if (i === o.i) b.classList.add('mine'); if (i === t || (!o.rare && o.f[i] >= 8)) b.classList.add('win'); b.querySelector('small').innerHTML = q ? (i === o.i ? tr('คุณเลือก', 'Your pick') : i === t ? tr('คำตอบ', 'Answer') : '') : (o.rare ? bb(o.e[i]) + 'bb' : pc(o.f[i])) + (i === o.i ? tr(' · คุณ<span class="w">เลือก</span>', ' · you') : ''); });
   $('fb').innerHTML = `<div class="verdict g-${o.gr}">${icon(o.gr)}<div><b>${two(GR[o.gr])}</b><span>${lost}</span></div></div>
-<div class="yours">${q ? (q.e ? `<span class="mini">${small(cs, ID)}</span>` : `<span>${tr('ทั้ง range', 'Whole range')}</span>`) + (q.b ? `<span class="bd">${tr('บน', 'on')} <span class="mini">${small(g.board, ID)}</span></span>` : '') + `<span class="dim">${q.h}${q.v.length === 1 ? ' vs ' + q.v[0] : ''}</span></div><p class="asked"><b>${esc(txt(q, 'q'))}</b> <span>${esc(names[t])}</span></p>${q.g ? rows(q.g.map((_, i) => esc(rowName(q, i))), q.g.map(x => x[1]), q.g.map(x => x[2]), null, -1, 1) : ''}` : `<span class="mini">${small(cs, g.sp)}</span>${o.cl ? `<span class="bd">${tr('บน', 'on')} <span class="mini">${small(o.board, g.sp)}</span></span><span>${o.cl()}</span>` : `<span class="dim">${o.hand} · ${g.s.name}</span>`}</div>${rows(names, o.f, o.k, o.e, o.i)}`}
-${mix && cfg.rng ? `<p class="sm" style="margin:8px 0 0">${tr(`RNG ${rngv} ให้เล่น ${names[rngAct(o.f, rngv)]} (เลขสูง = ดุกว่า)`, `RNG ${rngv} says ${names[rngAct(o.f, rngv)]} (higher = more aggressive)`)}</p>` : mix ? `<p class="sm dim" style="margin:8px 0 0">${tr('มือนี้ผสม ', 'This hand mixes ')}${names.filter((_, i) => o.f[i] >= 8).join(tr(' กับ ', ' and '))}${tr(' เพราะ EV ใกล้กัน', ' because their EV is close')}</p>` : ''}
+<div class="yours">${q ? (q.e ? `<span class="mini">${small(cs, ID)}</span>` : `<span>${tr('ทั้ง range', 'Whole range')}</span>`) + (q.b ? `<span class="bd">${tr('บน', 'on')} <span class="mini">${small(g.board, ID)}</span></span>` : '') + `<span class="dim">${q.h}${q.v.length === 1 ? ' vs ' + q.v[0] : ''}</span></div><p class="asked"><b>${esc(txt(q, 'q'))}</b> <span>${esc(names[t])}</span></p>${q.g ? rows(q.g.map((_, i) => esc(rowName(q, i))), q.g.map(x => x[1]), q.g.map(x => x[2]), null, -1, 1) : ''}` : `<span class="mini">${small(cs, g.sp)}</span>${o.cl ? `<span class="bd">${tr('บน', 'on')} <span class="mini">${small(o.board, g.sp)}</span></span><span>${o.cl()}</span>` : `<span class="dim">${o.hand} · ${g.s.name}</span>`}</div>${rows(names, o.rare ? null : o.f, o.k, o.e, o.i)}`}
+${mix && cfg.rng ? `<p class="sm" style="margin:8px 0 0">${tr(`RNG ${rngv} ให้เล่น ${names[rngAct(o.f, rngv)]} (เลขสูง = ดุกว่า)`, `RNG ${rngv} says ${names[rngAct(o.f, rngv)]} (higher = more aggressive)`)}</p>` : mix ? `<p class="sm dim" style="margin:8px 0 0">${tr('มือนี้ผสม ', 'This hand mixes ')}${names.filter((_, i) => o.f[i] >= 8).join(tr(' กับ ', ' and '))}${tr(' เพราะ EV ใกล้กัน', ' because their EV is close')}</p>` : ''}${o.clash ? `<p class="sm dim" style="margin:8px 0 0">${tr('มือนี้ความถี่กับ EV ยังไปคนละทาง แปลว่า solver ยังคำนวณไม่นิ่งพอ เราจึงไม่นับว่าผิดถ้าเลือกทางที่ solver เล่นจริง', 'For this hand the frequencies and the EV point different ways, so the solver has not fully settled. Any play the solver really uses is not counted as wrong.')}</p>` : ''}${o.rare ? `<p class="sm dim" style="margin:8px 0 0">${tr('solver แทบไม่มาถึงจุดนี้ด้วยมือนี้ เพราะมันจะไม่เล่นทางก่อนหน้า จึงไม่มีความถี่ให้ดู ข้อนี้ตัดสินจาก EV อย่างเดียว', 'The solver almost never gets here with this hand, because it would not have made the earlier play. There is no frequency to show, so this is graded on EV alone.')}</p>` : ''}
 <div class="part"><p class="why">${why}</p><a class="read" href="${l.u}" target="_blank" rel="noopener">${READ}<span><small>${tr('อ่านเพิ่มเติม เว็บภายนอก', 'Further reading, external site')}</small>${esc(l.t)}</span></a></div>
 ${o.all ? `<div class="part"><div class="lab">${tr('ทั้ง range ในจังหวะนี้', 'The whole range at this point')}</div>${bar(o.all, o.k)}${legend(names, o.all, o.k)}</div>` : ''}
 ${o.art ? chkNote(!q.n) : `<button class="btn" id="see" style="margin-top:16px;width:100%"></button>${chkNote(g.mode === 'pre' ? g.s.chk : flopChk(o.key))}${o.big ? `<p class="sm dim" style="margin:12px 0 0">${tr('EV ของมือสองคู่ขึ้นไปที่เห็นนี้ต่ำกว่าความจริง โดยเฉพาะ check เพราะตอนคิดมูลค่าของ street ถัดไป เราใช้ bet ขนาดเดียวและไม่มี raise ให้ดูว่าเล่นทางไหนบ่อย อย่าดูส่วนต่าง', 'The EV shown for two pair or better is too low, most of all for checking, because the streets still to come are valued with one bet size and no raises. Go by how often each play is used, not by the difference.')}</p>` : ''}`}${logHtml()}${strip()}`;
@@ -317,8 +326,11 @@ function matrix(el, m, sel, info) {
 let study = { m: PRE[0].id, flop: '', line: null };
 const pk = (k, v, t, on, off) => `<button type="button" class="pick" data-${k}="${v}" aria-pressed="${!!on}"${off ? ' disabled' : ''}>${t}</button>`;
 const flopCards = f => f.match(/../g).map(c => P.cards(c)[0]);
+let drawing = 0; // number of the newest request, so a flop that loads late never draws over the one picked after it
+const busyMx = on => $('study').setAttribute('aria-busy', on);
 async function ranges() {
-  const post = S.FORM[study.m], cur = post ? null : preBy(study.m), kind = post ? 'post' : cur.kind, of = k => PRE.filter(s => s.kind === k); let m, head, spot, more = '', F = post;
+  const mine = ++drawing;
+  const post = S.FORM[study.m], cur = post ? null : preBy(study.m), kind = post ? 'post' : cur.kind, of = k => PRE.filter(s => s.kind === k); let m, head, spot, spotP, more = '', F = post;
   const grp = (t, h, c = 'row') => `<div class="grp"><span class="lab">${t}</span><div class="${c}">${h}</div></div>`;
   const tabs = `<div class="seg grp">${[...opts(KIND).slice(1), ['post', 'Flop']].map(([k, t]) => pk('k', k, t, k === kind)).join('')}</div>`;
   if (!post) {
@@ -327,19 +339,23 @@ async function ranges() {
     m = preCells(cur); head = `<h2>${cur.name}</h2><p class="dim sm">${cur.chk ? tr(`คำนวณด้วย solver ของเรา ${GAME.stake} 100bb`, `From our own solver, ${GAME.stake}, 100bb`) : tr('คำนวณด้วย solver ของเรา จุดนี้ยังไม่มีข้อมูลภายนอกให้เทียบ', 'From our own solver. There is no outside data to compare this spot with yet')}</p>`;
   } else {
     more = grp('Pot', FORMS.map(([k, t]) => pk('m', k, t, k === study.m)).join(''));
-    if (!flopsOf(study.m).includes(study.flop)) study.flop = flopsOf(study.m)[0]; let d; try { d = await load(study.m, study.flop); } catch { $('sel').innerHTML = tabs + more + SEE(); $('info').innerHTML = `<p>${tr('โหลดข้อมูล flop นี้ไม่ได้', 'Could not load this flop')}</p>`; return; }
+    if (!flopsOf(study.m).includes(study.flop)) study.flop = flopsOf(study.m)[0]; let d;
+    more += grp('Flop', flopsOf(study.m).map(f => `<button type="button" data-f="${f}" aria-pressed="${f === study.flop}" aria-label="${f}"><span class="mini">${small(flopCards(f), ID)}</span></button>`).join(''), 'flops');
+    const title = t => $('selsum').innerHTML = `<span>${study.flop ? `<span class="mini" style="margin-inline-end:8px">${small(flopCards(study.flop), ID)}</span>` : ''}${t}</span>${CHEV}`;
+    busyMx(true); $('sel').querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === study.flop));
+    try { d = await load(study.m, study.flop); } catch { if (mine !== drawing) return false; busyMx(false); $('sel').innerHTML = tabs + more + SEE(); title(''); $('mx').innerHTML = $('peek').innerHTML = ''; $('info').innerHTML = `<p>${tr('โหลดข้อมูล flop นี้ไม่ได้ กดที่ flop อีกครั้งเพื่อลองใหม่', 'Could not load this flop. Tap it again to retry.')}</p>`; return; }
+    if (mine !== drawing) return false;
     const L = d.nodes.filter(n => n.acts.length > 1); if (!L.some(n => n.line === study.line)) study.line = L.slice().sort((a, b) => a.line.length - b.line.length)[0].line;
     const n = L.find(x => x.line === study.line), b = P.cards(study.flop), rg = F.r().map(o => P.expand(o, b)), path = []; let l = '';
     for (const t of n.line.split('.').filter(Boolean)) { const q = d.nodes.find(x => x.line === l), a = q.acts.findIndex(x => x.tag === t); path.push([q, t]); rg[q.p].w = rg[q.p].w.map((w, i) => w * q.f[a][i] / 100); l += t + '.'; } path.push([n, '']);
-    more += grp('Flop', flopsOf(study.m).map(f => `<button type="button" data-f="${f}" aria-pressed="${f === study.flop}" aria-label="${f}"><span class="mini">${small(flopCards(f), ID)}</span></button>`).join(''), 'flops');
     more += grp(tr('ลำดับการเล่น กดเพื่อเดินหน้าหรือย้อน', 'The action so far. Tap to go forward or back'), path.map(([q, t]) => `<div class="${t ? '' : 'now'}"><button type="button" class="who" ${q.acts.length > 1 ? `data-l="${q.line}"` : 'disabled'}>${q.p ? F.ip : F.oop}</button>${q.acts.map(a => { const to = q.line + a.tag + '.', go = L.some(x => x.line === to); return pk('l', to, `<span class="dot ${cls(a.tag)}" style="margin:0"></span>${actName(a)}`, a.tag === t, !go && a.tag !== t); }).join('')}</div>`).join(''), 'tree');
-    m = nodeCells({ n, rg: rg[n.p], sp: ID }); spot = `${n.p ? F.ip : F.oop} ${n.line.endsWith('x.') || !n.line ? tr('ถึงตา bet หรือ check', 'to bet or check') : /r1?\.$/.test(n.line) ? tr('เจอ raise', 'facing a raise') : tr('เจอ bet', 'facing a bet')}`; head = `<h2>${spot}</h2><p class="dim sm">${/^x\.(b\d+\.)?$/.test(n.line) ? tr('คำนวณด้วย solver ของเรา จาก range ในหน้านี้', 'From our own solver, using the ranges on this page') : tr('คำนวณด้วย solver ของเรา จุดนี้ยังไม่มีข้อมูลภายนอกให้เทียบ', 'From our own solver. There is no outside data to compare this spot with yet')}</p>`;
+    spotP = n.p; m = nodeCells({ n, rg: rg[n.p], sp: ID }); spot = `${n.p ? F.ip : F.oop} ${n.line.endsWith('x.') || !n.line ? tr('ถึงตา bet หรือ check', 'to bet or check') : /r1?\.$/.test(n.line) ? tr('เจอ raise', 'facing a raise') : tr('เจอ bet', 'facing a bet')}`; head = `<h2>${spot}</h2><p class="dim sm">${/^x\.(b\d+\.)?$/.test(n.line) ? tr('คำนวณด้วย solver ของเรา จาก range ในหน้านี้', 'From our own solver, using the ranges on this page') : tr('คำนวณด้วย solver ของเรา จุดนี้ยังไม่มีข้อมูลภายนอกให้เทียบ', 'From our own solver. There is no outside data to compare this spot with yet')}</p>`;
     const W = rg[n.p].w, T = sum(W); m.tot = n.f.map(a => a.reduce((s, v, i) => s + v * W[i], 0) / T);
   }
   if (!m.tot) { const T = sum(ALL.map((h, i) => combos(h) * m.cells[i].w)); m.tot = m.names.map((_, k) => sum(ALL.map((h, i) => combos(h) * m.cells[i].w * (m.cells[i].f[k] || 0))) / T); }
-  $('sel').innerHTML = tabs + more + SEE(); $('selsum').innerHTML = `<span>${post ? `<span class="mini" style="margin-inline-end:8px">${small(flopCards(study.flop), ID)}</span>${spot.replace('ถึงตา ', '')}` : cur.name}</span>${CHEV}`;
+  busyMx(false); $('sel').innerHTML = tabs + more + SEE(); $('selsum').innerHTML = `<span>${post ? `<span class="mini" style="margin-inline-end:8px">${small(flopCards(study.flop), ID)}</span>${spot.replace('ถึงตา ', '')}` : cur.name}</span>${CHEV}`;
   $('info').innerHTML = head + bar(m.tot, m.k) + `<div class="leg" style="font-size:16px">${m.names.map((t, i) => `<span><span class="dot ${m.k[i]}"></span>${t} <b>${m.tot[i].toFixed(1)}%</b></span>`).join('')}</div><button class="btn" id="train" style="margin-top:14px">${tr('ฝึกจุดนี้ที่โต๊ะ', 'Practise this spot')}</button><div id="one" class="part"></div>`;
-  $('train').onclick = () => { Object.assign(cfg, post ? { start: 'flop', form: study.m, side: 'any', tex: 'any' } : { start: 'pre', kind: cur.kind, pos: cur.pos }); go2table(); };
+  $('train').onclick = () => { Object.assign(cfg, post ? { start: 'flop', form: study.m, side: post.agg === spotP ? 'agg' : 'def', tex: 'any' } : { start: 'pre', kind: cur.kind, pos: cur.pos }); go2table(post ? { form: study.m, flop: study.flop, hero: spotP, line: study.line } : null); };
   const inR = h => m.cells[ALL.indexOf(h)]?.w > 0; matrix($('mx'), m, inR(study.h || 'AKs') ? study.h || 'AKs' : ALL.find(inR), $('one'));
 }
 const picking = on => { $('study').classList.toggle('picking', on); $('selsum').setAttribute('aria-expanded', on); };
@@ -350,7 +366,7 @@ $('sel').onclick = e => {
   if (d.k) study.m = d.k === 'post' ? (S.FORM[study.m] ? study.m : 'btn-bb') : (PRE.find(s => s.kind === d.k && s.pos === cur?.pos) || PRE.find(s => s.kind === d.k)).id;
   if (d.p) study.m = (PRE.find(s => s.kind === cur.kind && s.pos === d.p && s.vs === cur.vs) || PRE.find(s => s.kind === cur.kind && s.pos === d.p)).id;
   if (d.m) { study.m = d.m; study.line = null; } if (d.f) study.flop = d.f; if ('l' in d) study.line = d.l; if (d.k) study.line = null;
-  ranges().then(() => $('sel').querySelector(`[data-${key}="${val}"]`)?.focus({ preventScroll: true }));
+  ranges().then(r => { if (r !== false) $('sel').querySelector(`[data-${key}="${val}"]`)?.focus({ preventScroll: true }); });
 };
 
 /* ---------- plan and results ---------- */
@@ -362,8 +378,8 @@ const PLAN = [
   [['เปิดเป็นคนแรก', 'First to open'], ['UTG ถึง SB ให้แม่นที่ขอบ range', 'UTG to SB, sharp at the edge of the range'], { start: 'pre', kind: 'rfi', pos: 'any' }, k => /^\w+$/.test(k), 80, 90, 'morph', [['UTG', 'HJ', 'CO', 'BTN', 'SB'], []]],
   [['เจอคนเปิด', 'Facing an open'], ['fold, call หรือ 3-bet โดยเฉพาะที่ BB', 'Fold, call or 3-bet, above all in the BB'], { start: 'pre', kind: 'vo', pos: 'any' }, k => /^\w+-\w+[^34]$/.test(k) && !k.includes('|'), 120, 80, 'btncall', [['BB'], ['UTG', 'HJ', 'CO', 'BTN', 'SB']]],
   [['เปิดแล้วโดน 3-bet', 'Opened and got 3-bet'], ['มือไหน 4-bet, call หรือ fold', 'Which hands 4-bet, call or fold'], { start: 'pre', kind: 'v3', pos: 'any' }, k => /^\w+-\w+3$/.test(k), 60, 80, 'block', [['CO'], ['BTN', 'SB', 'BB']]],
-  [['C-bet จาก BTN', 'C-bet from the BTN'], ['BTN vs BB: bet ถี่แค่ไหน ไซส์ไหน', 'BTN vs BB: how often to bet and which size'], { start: 'flop', form: 'btn-bb', side: 'agg', tex: 'any' }, k => k.startsWith('btn-bb|flop|BTN'), 60, 80, 'ipc', [['BTN'], ['BB']]],
-  [['ป้องกัน BB', 'Defending the BB'], ['เจอ c-bet จาก BTN แล้ว fold, call หรือ raise', 'Fold, call or raise against a BTN c-bet'], { start: 'flop', form: 'btn-bb', side: 'def', tex: 'any' }, k => k.startsWith('btn-bb|flop|BB'), 60, 80, 'raise', [['BB'], ['BTN']]],
+  [['C-bet จาก BTN', 'C-bet from the BTN'], ['BTN vs BB: bet ถี่แค่ไหน ไซส์ไหน', 'BTN vs BB: how often to bet and which size'], { start: 'flop', form: 'btn-bb', side: 'agg', tex: 'any' }, k => k === 'btn-bb|flop|BTN|bet', 60, 80, 'ipc', [['BTN'], ['BB']]],
+  [['ป้องกัน BB', 'Defending the BB'], ['เจอ c-bet จาก BTN แล้ว fold, call หรือ raise', 'Fold, call or raise against a BTN c-bet'], { start: 'flop', form: 'btn-bb', side: 'def', tex: 'any' }, k => k === 'btn-bb|flop|BB|face', 60, 80, 'raise', [['BB'], ['BTN']]],
   [['SB กับ BB', 'SB against BB'], ['pot ที่ range กว้างทั้งคู่', 'Pots where both ranges are wide'], { start: 'flop', form: 'sb-bb', side: 'any', tex: 'any' }, k => k.startsWith('sb-bb|flop'), 80, 80, 'sbc', [['SB', 'BB'], []]],
   [['เล่นจนจบแฮนด์', 'Play the full hand'], ['BTN vs BB ถึง turn และ river', 'BTN vs BB through the turn and river'], { start: 'full', form: 'btn-bb', side: 'any', tex: 'any' }, k => /^btn-bb\|(turn|river)/.test(k), 80, 75, 'turn', [['BTN', 'BB'], []]],
   [['3-bet pot'], ['BB 3-bet แล้ว BTN call', 'BB 3-bets and BTN calls'], { start: 'full', form: 'bb3-btn', side: 'any', tex: 'any' }, k => k.startsWith('bb3-btn'), 80, 75, 'three', [['BB', 'BTN'], []]]
@@ -371,7 +387,7 @@ const PLAN = [
 const prog = p => { let n = 0, ok = 0; for (const k in st.spots) if (p[3](k)) { n += st.spots[k].n; ok += st.spots[k].ok; } return { n, a: n ? 100 * ok / n : 0, done: n >= p[4] && 100 * ok / n >= p[5] }; };
 // small seat map: seats you play are ivory, opponents outlined
 const map = ([me, them], big) => { const X = [[44, 11], [86, 11], [119, 34], [86, 57], [44, 57], [11, 34]], r = big ? 10.5 : 9; return `<svg class="mt" viewBox="-2 -2 134 72" aria-hidden="true"><rect x="11" y="10" width="108" height="48" rx="24" fill="${big ? '#7d5c26' : '#2a3850'}"/><rect x="15" y="14" width="100" height="40" rx="20" fill="${big ? '#8f2f42' : '#6b2032'}"/>${X.map(([x, y], i) => { const p = POS[i], a = me.includes(p), b = them.includes(p); return `<circle cx="${x}" cy="${y}" r="${r}" fill="${a ? '#f7f0e6' : b ? '#27608f' : '#131b2a'}" stroke="#0e1420" stroke-width="1.500"/>${big ? `<text x="${x}" y="${y + .5}" style="font-size:7.500px" fill="${a ? '#111827' : b ? '#fff' : '#8b98aa'}">${p}</text>` : ''}`; }).join('')}</svg>`; };
-const go2table = () => { settings(); TWO.art = SESS(); TWO.est = SESS(); sess = TWO.art; location.hash = 'play-table'; score(); newHand(); };
+const go2table = (spot = null) => { only = spot; settings(); TWO.art = SESS(); TWO.est = SESS(); sess = TWO.art; location.hash = 'play-table'; score(); newHand(); };
 function plan() {
   const T = TOPIC.map(([t]) => topic(t)).filter(q => q.all), c = T.findIndex(q => !q.done), due = dueNow(), bar1 = (n, of) => `<div class="meter"><i style="width:${Math.min(100, 100 * n / of)}%"></i></div>`, stat = q => `${q.done ? tr('ผ่านแล้ว · ', 'Passed · ') : ''}${tr(`ทำแล้ว ${q.n}/${q.need} ข้อ`, `${q.n}/${q.need} questions done`)}${q.n ? tr(' · ถูก ' + pc(q.a), ` · ${pc(q.a)} right`) : ''} · ${tr('เกณฑ์', 'goal')} 80%`, from = q => tr('มี ', '') + qs(q.all);
   if (c < 0) $('now').innerHTML = `<section class="now-step"><div><h2>${tr(`ผ่านครบทั้ง ${T.length} เรื่องแล้ว`, `All ${T.length} topics passed`)}</h2><p>${tr('ทบทวนข้อที่พลาด แล้วกลับมาวนเรื่องที่คะแนนต่ำสุด', 'Review your misses, then go back to the topic with the lowest score.')}</p></div>${map([POS, []], 1)}</section>`;
@@ -407,7 +423,7 @@ function about() {
 <p>คำตอบทุกข้อมาจาก solver ที่เราเขียนและรันเอง ไม่ได้คัดลอก range หรือตารางจากเว็บหรือหนังสือของใคร</p>
 <h3>เกมที่จำลอง</h3><p>No-limit hold'em 6 คน stack 100bb rake ${100 * GAME.rake}% ไม่เกิน ${cap}bb เปิด ${u}bb ที่ UTG, ${h}bb ที่ HJ, ${c}bb ที่ CO, ${b}bb ที่ BTN และ ${s}bb ที่ SB</p>
 <h3>ก่อน flop</h3><p>ให้ผู้เล่นทั้ง 6 ที่นั่งเล่นกับตัวเองซ้ำ ๆ จนไม่มีใครเปลี่ยนวิธีเล่นแล้วได้กำไรเพิ่มอย่างมีนัยสำคัญ ส่วนมูลค่าหลัง flop ของแต่ละมือวัดจากการแก้เกมหลัง flop บนบอร์ดตัวอย่าง แล้วส่งกลับไปแก้รอบใหม่</p>
-<h3>หลัง flop</h3><p>แก้ไว้ล่วงหน้า ${flops} flop ส่วน turn กับ river แก้ในเบราว์เซอร์ของคุณตอนที่เล่นถึง</p><p>เราเทียบวิธีนี้กับ 12 flop ที่มีผู้เผยแพร่ตัวเลขไว้ (11 flop เป็นเกม NL500 อีก 1 flop เป็น NL50) ความถี่ check กับ bet ต่างกันไม่เกิน 10 จุดเปอร์เซ็นต์ทุก flop แต่สัดส่วนของแต่ละขนาด bet ต่างได้มากกว่านั้น เพราะหลายมือได้กำไรเกือบเท่ากันทุกขนาด บน flop เราจึงไม่นับว่าผิดเมื่อเลือกขนาดอื่นที่เสียน้อยกว่า 2% ของ pot</p><p>เราเทียบมูลค่าของมือ 92 แบบบน K♥9♦5♠ ที่ NL50 ด้วย มือที่ต่ำกว่าสองคู่ 86 แบบต่างกันเฉลี่ย 0.13bb แต่มือสองคู่ขึ้นไปอีก 6 แบบของเราต่ำกว่าราว 1 ถึง 3bb เพราะตอนคิดมูลค่าของ street ถัดไป เราใช้ bet ขนาดเดียวและไม่มี raise เราจึงไม่บอกว่ามือกลุ่มนี้เสียเท่าไรบน flop กับ turn และไม่เอาไปออกโจทย์</p>
+<h3>หลัง flop</h3><p>แก้ไว้ล่วงหน้า ${flops} flop ส่วน turn กับ river แก้ในเบราว์เซอร์ของคุณตอนที่เล่นถึง</p><p>เราเทียบวิธีนี้กับ 12 flop ที่มีผู้เผยแพร่ตัวเลขไว้ (11 flop เป็นเกม NL500 อีก 1 flop เป็น NL50) ความถี่ check กับ bet ต่างกันไม่เกิน 10 จุดเปอร์เซ็นต์ทุก flop แต่สัดส่วนของแต่ละขนาด bet ต่างได้มากกว่านั้น เพราะหลายมือได้กำไรเกือบเท่ากันทุกขนาด บน flop เราจึงไม่นับว่าผิดเมื่อเลือกขนาดอื่นที่เสียน้อยกว่า 2% ของ pot และทางที่ solver เล่นอย่างน้อย 8% ของเวลาก็ไม่นับว่าผิดเช่นกัน</p><p>เราเทียบมูลค่าของมือ 92 แบบบน K♥9♦5♠ ที่ NL50 ด้วย มือที่ต่ำกว่าสองคู่ 86 แบบต่างกันเฉลี่ย 0.13bb แต่มือสองคู่ขึ้นไปอีก 6 แบบของเราต่ำกว่าราว 1 ถึง 3bb เพราะตอนคิดมูลค่าของ street ถัดไป เราใช้ bet ขนาดเดียวและไม่มี raise เราจึงไม่บอกว่ามือกลุ่มนี้เสียเท่าไรบน flop กับ turn และไม่เอาไปออกโจทย์</p>
 <h3>แม่นแค่ไหน</h3>${A.th || ''}<p>ตอนนี้มี ${spots} จุดก่อน flop ให้ฝึก ${sure === spots ? 'เทียบกับข้อมูลภายนอกแล้วทุกจุด' : `ในนั้น ${sure} จุดเทียบกับข้อมูลภายนอกแล้ว จุดที่เหลือมีข้อความบอกใต้คำตอบ`}</p>
 <h3>ข้อจำกัด</h3><p>เป็นค่าประมาณจากโมเดล ไม่ใช่คำตอบสมบูรณ์ แต่ละ solver ใช้ขนาด bet และ rake ต่างกัน ผลจึงต่างกันได้ โดยเฉพาะมือที่ก้ำกึ่ง และ pot ที่มีผู้เล่นตั้งแต่ 3 คนคิดแบบคร่าว ๆ</p>
 <p>เว็บนี้ไม่เกี่ยวข้องกับ GTO Wizard หรือผู้ให้บริการ solver รายใด ใช้ฝึกคิดเท่านั้น ไม่มีการเดิมพันและไม่มีลิงก์ไปเว็บพนัน</p>`,
@@ -415,7 +431,7 @@ function about() {
 <p>Every answer comes from a solver we wrote and ran ourselves. No ranges or charts were copied from anyone's site or book.</p>
 <h3>The game</h3><p>No-limit hold'em, 6 players, 100bb stacks, ${100 * GAME.rake}% rake capped at ${cap}bb. Opens are ${u}bb from UTG, ${h}bb from the HJ, ${c}bb from the CO, ${b}bb from the BTN and ${s}bb from the SB.</p>
 <h3>Before the flop</h3><p>All six seats play against each other over and over until nobody gains much by changing. What each hand is worth after the flop is measured by solving postflop play on a sample of boards, and that goes back into the next round.</p>
-<h3>After the flop</h3><p>${flops} flops are solved in advance. Turns and rivers are solved in your browser when you get there.</p><p>We compared the method with 12 flops that have published figures (11 of them at NL500, 1 at NL50). How often to bet or check was within 10 percentage points on every one. How the bets split over the sizes can differ by more, because many hands earn almost the same with any size. So on the flop, picking another size that costs less than 2% of the pot is not counted as a mistake.</p><p>We also compared the value of 92 hands on K♥9♦5♠ at NL50. The 86 below two pair were 0.13bb off on average. The 6 with two pair or better came out about 1 to 3bb too low, because the streets still to come are valued with one bet size and no raises. So we show no cost for those hands on the flop and turn, and no question uses them.</p>
+<h3>After the flop</h3><p>${flops} flops are solved in advance. Turns and rivers are solved in your browser when you get there.</p><p>We compared the method with 12 flops that have published figures (11 of them at NL500, 1 at NL50). How often to bet or check was within 10 percentage points on every one. How the bets split over the sizes can differ by more, because many hands earn almost the same with any size. So on the flop, picking another size that costs less than 2% of the pot is not counted as a mistake. Neither is any play the solver itself makes at least 8% of the time.</p><p>We also compared the value of 92 hands on K♥9♦5♠ at NL50. The 86 below two pair were 0.13bb off on average. The 6 with two pair or better came out about 1 to 3bb too low, because the streets still to come are valued with one bet size and no raises. So we show no cost for those hands on the flop and turn, and no question uses them.</p>
 <h3>How accurate it is</h3>${A.en || ''}<p>There are ${spots} preflop spots to practise. ${sure === spots ? 'All of them have been compared with outside data.' : `${sure} of them have been compared with outside data. The others say so under the answer.`}</p>
 <h3>Limits</h3><p>These are estimates from a model, not the last word. Solvers use different bet sizes and rake, so results differ, most of all for close hands. Pots with three or more players are only roughly modelled.</p>
 <p>This site is not connected with GTO Wizard or any other solver company. It is for practice only: no betting, and no links to gambling sites.</p>`);
@@ -428,12 +444,14 @@ const DUE = '<b class="badge" id="due" hidden></b>', KIND = [['any', 'ทุก�
 const tick = (id, n, t) => `<label class="tick"><input type="checkbox" role="switch" id="${id}" name="${n}"${cfg[n] ? ' checked' : ''}>${t}</label>`;
 // language and sound: in the gear menu, and on phones among the practice options
 const prefs = x => `<fieldset><legend>${tr('ภาษา', 'Language')}</legend><div class="seg">${radios('lang', LANG, x)}</div></fieldset>` + tick('sound' + x, 'sound', `<span>${tr('เสียง', 'Sound')}</span><span class="dim">${cfg.sound ? tr('เปิด', 'On') : tr('ปิด', 'Off')}</span>`);
+const seatOk = p => PRE.some(s => (cfg.kind === 'any' || s.kind === cfg.kind) && s.pos === p);
 function settings() {
+  if (cfg.pos !== 'any' && !seatOk(cfg.pos)) cfg.pos = 'any';
   const art = cfg.start === 'art', pre = cfg.start === 'pre', post = cfg.start === 'flop' || cfg.start === 'full', nm = (L, v) => opts(L).find(x => x[0] === v)?.[1], all = tr('ทั้งหมด', 'All');
   $('modes').innerHTML = radios('start', opts(START));
-  $('cfg').innerHTML = (art ? chipset('topic', tr('เรื่องที่ฝึก', 'Topic'), [['all', tr('ทุกเรื่อง', 'All topics')], ...opts(TOPIC).filter(([k]) => ofTopic(k).length)]) : '') + (pre ? chipset('kind', tr('สถานการณ์', 'Situation'), opts(KIND)) + chipset('pos', tr('ตำแหน่งของคุณ', 'Your seat'), [['any', tr('ทุกที่', 'Any')], ...POS.map(p => [p, p])]) + chipset('hands', tr('มือที่แจก', 'Hands dealt'), [['edge', tr('เน้นมือก้ำกึ่ง', 'Mostly close ones')], ['all', tr('ทุกมือ', 'All hands')]]) : '') + (post ? chipset('form', 'Pot', FORMS) + chipset('side', tr('คุณเป็น', 'You are'), [['any', tr('สุ่ม', 'Random')], ['agg', tr('คน raise', 'The raiser')], ['def', tr('คน call', 'The caller')]]) + chipset('tex', tr('บอร์ด', 'Board'), opts(TEX)) : '') + `<div class="inphone">${prefs('x')}</div>` + tick('auto', 'auto', tr('ไปต่อเองเมื่อตอบถูก', 'Move on by itself after a right answer')) + tick('rngx', 'rng', tr('แสดงเลขสุ่ม RNG', 'Show an RNG number'));
+  $('cfg').innerHTML = (art ? chipset('topic', tr('เรื่องที่ฝึก', 'Topic'), [['all', tr('ทุกเรื่อง', 'All topics')], ...opts(TOPIC).filter(([k]) => ofTopic(k).length)]) : '') + (pre ? chipset('kind', tr('สถานการณ์', 'Situation'), opts(KIND)) + chipset('pos', tr('ตำแหน่งของคุณ', 'Your seat'), [['any', tr('ทุกที่', 'Any')], ...POS.map(p => [p, p, !seatOk(p)])]) + chipset('hands', tr('มือที่แจก', 'Hands dealt'), [['edge', tr('เน้นมือก้ำกึ่ง', 'Mostly close ones')], ['all', tr('ทุกมือ', 'All hands')]]) : '') + (post && only ? `<p style="margin:0 0 14px">${tr('กำลังฝึกเฉพาะ flop ', 'Practising one flop: ')}<span class="mini">${small(P.cards(only.flop), ID)}</span></p><button type="button" class="btn" id="free" style="margin-bottom:16px;background:var(--line)">${tr('กลับไปสุ่ม flop', 'Back to random flops')}</button>` : post ? chipset('form', 'Pot', FORMS) + chipset('side', tr('คุณเป็น', 'You are'), [['any', tr('สุ่ม', 'Random')], ['agg', tr('คน raise', 'The raiser')], ['def', tr('คน call', 'The caller')]]) + chipset('tex', tr('บอร์ด', 'Board'), opts(TEX)) : '') + `<div class="inphone">${prefs('x')}</div>` + tick('auto', 'auto', tr('ไปต่อเองเมื่อตอบถูก', 'Move on by itself after a right answer')) + tick('rngx', 'rng', tr('แสดงเลขสุ่ม RNG', 'Show an RNG number'));
   $('prefs').innerHTML = prefs('g');
-  $('setname').innerHTML = `<span id="mode">${nm(START, cfg.start).replace(/<.*/, '')}${cfg.start === 'rev' ? '' : ' · '}</span>` + (art ? (tname(cfg.topic) || tr('ทุกเรื่อง', 'All topics')) : pre ? nm(KIND, cfg.kind) + ' · ' + (cfg.pos === 'any' ? tr('ทุกตำแหน่ง', 'Any seat') : cfg.pos) : post ? nm(FORMS, cfg.form) + (cfg.tex === 'any' ? '' : ' · ' + nm(TEX, cfg.tex)) : `<span class="optw">${tr('ตัวเลือก', 'Options')}</span>`); ls.set('ph-cfg', cfg); score(); document.querySelector('.game').textContent = tr(`คำนวณเอง · ${GAME.stake} · 100bb`, `Own solver · ${GAME.stake} · 100bb`);
+  $('setname').innerHTML = `<span id="mode">${nm(START, cfg.start).replace(/<.*/, '')}${cfg.start === 'rev' ? '' : ' · '}</span>` + (art ? (tname(cfg.topic) || tr('ทุกเรื่อง', 'All topics')) : pre ? nm(KIND, cfg.kind) + ' · ' + (cfg.pos === 'any' ? tr('ทุกตำแหน่ง', 'Any seat') : cfg.pos) : post ? nm(FORMS, cfg.form) + (only ? ' · ' + small2(P.cards(only.flop), ID) : cfg.tex === 'any' ? '' : ' · ' + nm(TEX, cfg.tex)) : `<span class="optw">${tr('ตัวเลือก', 'Options')}</span>`); ls.set('ph-cfg', cfg); score(); document.querySelector('.game').textContent = tr(`คำนวณเอง · ${GAME.stake} · 100bb`, `Own solver · ${GAME.stake} · 100bb`);
   Sound.set(cfg.sound);
 }
 /* the page's own texts carry their English in data-en and data-en-label */
@@ -449,14 +467,16 @@ function speak(l) {
 const mute = () => { cfg.sound = !cfg.sound; settings(); if (cfg.sound) Sound.play([['chip', 0]]); }; Sound.listen();
 const MENUS = [$('set'), $('gear')];
 const place = () => LAND.matches ? $('pop').prepend($('modes')) : $('tools').prepend($('modes')); LAND.onchange = place; place();
+$('cfg').onclick = e => { if (e.target.id === 'free') { cfg.side = 'any'; go2table(); } };
 $('cfg').onsubmit = $('modes').onsubmit = $('prefs').onsubmit = e => e.preventDefault();
-$('cfg').onchange = $('modes').onchange = $('prefs').onchange = e => { const t = e.target; if (t.name === 'lang') { speak(t.value); return $(t.id)?.focus(); } cfg[t.name] = t.type === 'checkbox' ? t.checked : t.value; const id = t.id; settings(); $(id)?.focus(); if (t.type !== 'checkbox') newHand(); else table(); if (t.name === 'sound' && cfg.sound) Sound.play([['chip', 0]]); };
+$('cfg').onchange = $('modes').onchange = $('prefs').onchange = e => { const t = e.target; if (t.name === 'lang') { speak(t.value); return $(t.id)?.focus(); } cfg[t.name] = t.type === 'checkbox' ? t.checked : t.value; const id = t.id; if (t.type !== 'checkbox') only = null; settings(); $(id)?.focus(); if (t.type !== 'checkbox') newHand(); else table(); if (t.name === 'sound' && cfg.sound) Sound.play([['chip', 0]]); };
 addEventListener('pointerdown', e => { for (const m of MENUS) if (m.open && !e.composedPath().includes(m)) m.open = false; if ($('side').classList.contains('open') && !$('side').contains(e.target) && e.target.id !== 'whyb') sheet(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('side').classList.contains('open') && COMPACT.matches) return $('shut').click(); const menu = e.key === 'Escape' && MENUS.find(m => m.open); if (menu) { menu.open = false; return menu.firstElementChild.focus(); } if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) return mute(); if ($('play').parentElement.hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' || e.target.closest?.('.mx,#cfg,#prefs')) return; const sum = e.target.closest?.('summary'); if (sum && (sum.parentElement.open || !/^[1-4]$/.test(e.key))) return; if (/^[1-4]$/.test(e.key) && keys[e.key - 1]) { e.preventDefault(); sum?.blur(); keys[e.key - 1](); } else if ((e.key === ' ' || e.key === 'Enter') && $('next') && !/^(A|BUTTON)$/.test(e.target.tagName)) { e.preventDefault(); $('next').click(); } });
 const view = () => { const v = location.hash.slice(1); return document.querySelector(`[data-view="${/^[a-z-]+$/.test(v) ? v : 'x'}"]`) ? v : 'play-table'; };
 let viewed = '';
 function draw() { const v = view(); document.querySelectorAll('[data-view]').forEach(d => d.hidden = d.dataset.view !== v); document.querySelectorAll('nav a').forEach(a => a.dataset.v === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')); if (v === 'ranges') ranges(); if (v === 'plan') plan(); if (v === 'results') results(); if (v === 'about') about(); if (viewed && viewed !== v) scrollTo(0, 0); viewed = v; }
 addEventListener('hashchange', draw);
+addEventListener('storage', e => { if (e.key !== 'ph-log') return; latest(); score(); const v = view(); if (v === 'plan') plan(); if (v === 'results') results(); });
 async function boot() { try { list = await (await fetch('data/index.json')).json(); } catch { } Lang.set(cfg.lang); words(); settings(); connect(); draw(); newHand(); }
 boot();
 window.trainerReady = true;
