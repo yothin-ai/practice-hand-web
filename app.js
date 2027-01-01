@@ -220,7 +220,7 @@ const SP = [[50, 83, 50, 87], [8.5, 69, 13, 64], [11.5, 21, 13, 25], [50, 14, 50
 const DP = [[33, 84, 26, 81], [17.5, 60, 27, 71], [20.5, 25, 26, 10.5], [42, 8.5, 65, 6.5], [79.5, 25, 74, 10.5], [82.5, 60, 73, 71]];
 const BP = [[66, 73, 50, 64], [23.5, 72, 29, 61.5], [25, 37, 28, 32], [62, 20, 68, 24], [75, 37, 72, 32], [76.5, 72, 71, 61.5]];
 const at = ([x, y, a, b]) => `--x:${x};--y:${y};--mx:${a};--my:${b}`;
-const say = t => { seen.say = [say, t, vd]; $('story').innerHTML = (vd ? `<span class="vd g-${vd}">${icon(vd)}${two(GR[vd])}</span> ` : '') + `<span>${val(t)}</span>`; }, waitFor = t => { seen.say = [waitFor, t]; $('story').innerHTML = `<span class="wait">${val(t)}</span>`; };
+const say = t => { seen.say = [say, t, vd]; $('story').innerHTML = (vd ? `<span class="vd g-${vd}">${icon(vd)}${two(GR[vd])}</span> ` : '') + `<span>${val(t)}</span>`; $('story').classList.toggle('long', $('story').textContent.length > 100); }, waitFor = t => { seen.say = [waitFor, t]; $('story').innerHTML = `<span class="wait">${val(t)}</span>`; };
 const sheet = on => { $('side').classList.toggle('open', on); if (on) $('side').scrollTop = 0; }; // the coach panel slides up on phones
 const clear = () => { $('acts').innerHTML = $('go').innerHTML = ''; keys = []; seen.acts = seen.go = null; sheet(false); };
 let shown = 0, drawn = null, betsWas = {};
